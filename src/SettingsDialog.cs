@@ -22,6 +22,7 @@ namespace OutlookBrowserDrag
         private readonly AddinConfig _config;
         private readonly TempFileManager _tempManager;
         private readonly bool _isActive;
+        private readonly Action _requestOutlookQuit;
         private readonly Bitmap _logoBitmap;
         private readonly float _dpiScale;
 
@@ -32,11 +33,12 @@ namespace OutlookBrowserDrag
         private LinkLabel _lnkReleasePage;
         private UpdateCheckResult _latestUpdateResult;
 
-        public SettingsDialog(AddinConfig config, TempFileManager tempManager, bool isActive)
+        public SettingsDialog(AddinConfig config, TempFileManager tempManager, bool isActive, Action requestOutlookQuit)
         {
             _config = config ?? new AddinConfig();
             _tempManager = tempManager;
             _isActive = isActive;
+            _requestOutlookQuit = requestOutlookQuit;
 
             // Measure live monitor DPI (Outlook is Per-Monitor DPI Aware, often 150%-200% on HiDPI screens)
             _dpiScale = DetectCurrentDpiScale();
@@ -524,6 +526,22 @@ namespace OutlookBrowserDrag
                 return;
             }
 
+            string targetVer = !string.IsNullOrEmpty(_latestUpdateResult.LatestVersion)
+                ? "v" + _latestUpdateResult.LatestVersion
+                : "the latest version";
+
+            DialogResult confirm = MessageBox.Show(
+                this,
+                "Classic Outlook must close briefly to install Drag-N-Go " + targetVer + ", and will reopen automatically once the update finishes.\n\nPlease make sure any open drafts are saved. Click OK to close Outlook and update now.",
+                "Update Drag-N-Go to " + targetVer,
+                MessageBoxButtons.OKCancel,
+                MessageBoxIcon.Information);
+
+            if (confirm != DialogResult.OK)
+            {
+                return;
+            }
+
             string url = _latestUpdateResult.InstallerDownloadUrl;
             string fileName = _latestUpdateResult.InstallerFileName;
             string tempDir = _tempManager != null
@@ -544,25 +562,42 @@ namespace OutlookBrowserDrag
 
                     BeginInvoke(new Action(delegate
                     {
-                        _btnInstallUpdate.Enabled = true;
-                        _btnCheckUpdates.Enabled = true;
-                        _lblUpdateStatus.ForeColor = Color.FromArgb(27, 94, 32);
-                        _lblUpdateStatus.Text = "Installer downloaded. Close Classic Outlook before clicking Update in the setup window.";
-
                         try
                         {
-                            ProcessStartInfo psi = new ProcessStartInfo(downloadedPath);
+                            bool isMachineInstall = IsInstalledMachineWideOnly();
+                            string outlookExe = GetCurrentProcessExePath();
+
+                            string args = "/autoupdate";
+                            if (isMachineInstall)
+                            {
+                                args += " /allusers";
+                            }
+                            if (!string.IsNullOrEmpty(outlookExe))
+                            {
+                                args += " /outlook=\"" + outlookExe + "\"";
+                            }
+
+                            ProcessStartInfo psi = new ProcessStartInfo(downloadedPath, args);
                             psi.UseShellExecute = true;
+                            if (isMachineInstall)
+                            {
+                                psi.Verb = "runas";
+                            }
                             Process.Start(psi);
+
+                            // Close Settings window and gracefully close Outlook so the updater installs & reopens Outlook
+                            Close();
+                            if (_requestOutlookQuit != null)
+                            {
+                                _requestOutlookQuit();
+                            }
                         }
                         catch (Exception launchEx)
                         {
-                            MessageBox.Show(
-                                this,
-                                "Downloaded to:\n" + downloadedPath + "\n\nCould not launch automatically: " + launchEx.Message,
-                                "Update Downloaded",
-                                MessageBoxButtons.OK,
-                                MessageBoxIcon.Information);
+                            _btnInstallUpdate.Enabled = true;
+                            _btnCheckUpdates.Enabled = true;
+                            _lblUpdateStatus.ForeColor = Color.FromArgb(164, 38, 44);
+                            _lblUpdateStatus.Text = "Could not start updater: " + launchEx.Message;
                         }
                     }));
                 }
@@ -578,6 +613,40 @@ namespace OutlookBrowserDrag
                     }));
                 }
             });
+        }
+
+        private static bool IsInstalledMachineWideOnly()
+        {
+            try
+            {
+                using (Microsoft.Win32.RegistryKey cuKey = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Office\Outlook\Addins\OutlookBrowserDrag.Connect", false))
+                {
+                    if (cuKey != null) return false;
+                }
+                using (Microsoft.Win32.RegistryKey lmKey = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Office\Outlook\Addins\OutlookBrowserDrag.Connect", false))
+                {
+                    return lmKey != null;
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static string GetCurrentProcessExePath()
+        {
+            try
+            {
+                using (Process cur = Process.GetCurrentProcess())
+                {
+                    return cur.MainModule != null ? cur.MainModule.FileName : null;
+                }
+            }
+            catch
+            {
+                return null;
+            }
         }
 
         private void AddKeyValueRow(TableLayoutPanel grid, int row, string keyText, string valueText)

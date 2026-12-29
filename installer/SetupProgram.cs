@@ -3,7 +3,9 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security.Principal;
+using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
@@ -11,20 +13,23 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("Installer for Drag-N-Go Classic Outlook Add-in")]
 [assembly: AssemblyCompany("Dave Charest")]
 [assembly: AssemblyProduct("Drag-N-Go")]
-[assembly: AssemblyVersion("1.1.0.0")]
-[assembly: AssemblyFileVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyFileVersion("1.2.0.0")]
 
 namespace DragNGoSetup
 {
     internal static class InstallerCore
     {
         public const string AppName = "Drag-N-Go";
-        public const string Version = "1.1";
+        public const string Version = "1.2";
         public const string ProgId = "OutlookBrowserDrag.Connect";
         public const string Clsid = "{7C5A8E41-3B19-4F2C-9E6D-2A8D1C4B7F10}";
         public const string DllName = "OutlookBrowserDrag.dll";
         public const string RuntimeVersion = "v4.0.30319";
         public const string UninstallKeyName = "Drag-N-Go";
+
+        [DllImport("user32.dll")]
+        public static extern uint GetDpiForWindow(IntPtr hwnd);
 
         public static bool IsElevated()
         {
@@ -51,6 +56,79 @@ namespace DragNGoSetup
             catch
             {
                 return false;
+            }
+        }
+
+        public static string DetectRunningOutlookExePath()
+        {
+            try
+            {
+                Process[] procs = Process.GetProcessesByName("OUTLOOK");
+                for (int i = 0; i < procs.Length; i++)
+                {
+                    try
+                    {
+                        if (procs[i].MainModule != null && !string.IsNullOrEmpty(procs[i].MainModule.FileName))
+                        {
+                            return procs[i].MainModule.FileName;
+                        }
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+
+            string[] fallbacks = new string[]
+            {
+                @"C:\Program Files\Microsoft Office\root\Office16\OUTLOOK.EXE",
+                @"C:\Program Files (x86)\Microsoft Office\root\Office16\OUTLOOK.EXE",
+                @"C:\Program Files\Microsoft Office\Office16\OUTLOOK.EXE",
+                @"C:\Program Files (x86)\Microsoft Office\Office16\OUTLOOK.EXE"
+            };
+            for (int i = 0; i < fallbacks.Length; i++)
+            {
+                if (File.Exists(fallbacks[i])) return fallbacks[i];
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// Requests a graceful close of all running Classic Outlook windows (allowing Outlook
+        /// to prompt for unsaved drafts if needed).
+        /// </summary>
+        public static void RequestGracefulOutlookClose()
+        {
+            try
+            {
+                Process[] procs = Process.GetProcessesByName("OUTLOOK");
+                for (int i = 0; i < procs.Length; i++)
+                {
+                    try
+                    {
+                        procs[i].CloseMainWindow();
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+        }
+
+        public static void LaunchOutlook(string outlookExePath)
+        {
+            try
+            {
+                string target = !string.IsNullOrEmpty(outlookExePath) && File.Exists(outlookExePath)
+                    ? outlookExePath
+                    : DetectRunningOutlookExePath();
+
+                ProcessStartInfo psi = new ProcessStartInfo();
+                psi.FileName = !string.IsNullOrEmpty(target) ? target : "outlook.exe";
+                psi.UseShellExecute = true;
+                Process.Start(psi);
+            }
+            catch
+            {
+                // Non-fatal if Outlook cannot be auto-launched
             }
         }
 
@@ -91,7 +169,7 @@ namespace DragNGoSetup
             Directory.CreateDirectory(installDir);
 
             string dllPath = Path.Combine(installDir, DllName);
-            ExtractEmbeddedDll(dllPath);
+            ExtractEmbeddedDllWithRetry(dllPath);
 
             // Copy this setup EXE into the install directory so Windows Settings -> Apps -> Uninstall works
             string currentExe = Assembly.GetExecutingAssembly().Location;
@@ -198,7 +276,7 @@ namespace DragNGoSetup
                 {
                     uninstKey.SetValue("DisplayName", AppName + " (Classic Outlook Add-in)");
                     uninstKey.SetValue("DisplayVersion", Version);
-                    uninstKey.SetValue("Publisher", AppName);
+                    uninstKey.SetValue("Publisher", "Dave Charest");
                     uninstKey.SetValue("InstallLocation", installDir);
                     uninstKey.SetValue("DisplayIcon", uninstallerPath + ",0");
                     string uninstallArgs = allUsers ? " /uninstall /allusers" : " /uninstall";
@@ -206,14 +284,11 @@ namespace DragNGoSetup
                     uninstKey.SetValue("QuietUninstallString", "\"" + uninstallerPath + "\"" + uninstallArgs + " /silent");
                     uninstKey.SetValue("NoModify", 1, RegistryValueKind.DWord);
                     uninstKey.SetValue("NoRepair", 1, RegistryValueKind.DWord);
-                    uninstKey.SetValue("EstimatedSize", 100, RegistryValueKind.DWord);
+                    uninstKey.SetValue("EstimatedSize", 120, RegistryValueKind.DWord);
                 }
             }
 
             // 5. Configure Outlook Resiliency so Classic Outlook always keeps Drag-N-Go enabled
-            //    - DoNotDisableAddinList = 1 (DWORD)
-            //    - Policies\...\Resiliency\AddinList = "1" (REG_SZ -> Always Enable; bypasses Outlook 2612+ auto-disable)
-            //    - Clear any stale CrashingAddinList entry or per-user LoadBehavior=2 override
             try
             {
                 using (RegistryKey cuRoot = RegistryKey.OpenBaseKey(RegistryHive.CurrentUser, primaryView))
@@ -232,7 +307,6 @@ namespace DragNGoSetup
                     }
                     if (allUsers)
                     {
-                        // Remove any stale per-user LoadBehavior=2 override that would mask an HKLM install
                         using (RegistryKey cuAddin = cuRoot.OpenSubKey(@"Software\Microsoft\Office\Outlook\Addins\" + ProgId, true))
                         {
                             if (cuAddin != null)
@@ -244,10 +318,7 @@ namespace DragNGoSetup
                     }
                 }
             }
-            catch
-            {
-                // Best effort
-            }
+            catch { }
 
             if (allUsers)
             {
@@ -319,7 +390,6 @@ namespace DragNGoSetup
                     {
                         File.Delete(dllPath);
                     }
-                    // If not currently executing from inside installDir, remove whole folder
                     string currentExe = Assembly.GetExecutingAssembly().Location;
                     if (!currentExe.StartsWith(installDir, StringComparison.OrdinalIgnoreCase))
                     {
@@ -343,28 +413,43 @@ namespace DragNGoSetup
             }
         }
 
-        private static void ExtractEmbeddedDll(string targetPath)
+        private static void ExtractEmbeddedDllWithRetry(string targetPath)
         {
             Assembly asm = Assembly.GetExecutingAssembly();
-            using (Stream stream = asm.GetManifestResourceStream(DllName))
-            {
-                if (stream == null)
-                {
-                    throw new InvalidOperationException("Embedded payload " + DllName + " was not found inside this setup executable.");
-                }
+            Exception lastIoErr = null;
 
+            // Brief retry handles the tiny window right after OUTLOOK.EXE finishes releasing file locks
+            for (int attempt = 0; attempt < 15; attempt++)
+            {
                 try
                 {
-                    using (FileStream fs = new FileStream(targetPath, FileMode.Create, FileAccess.Write, FileShare.None))
+                    using (Stream stream = asm.GetManifestResourceStream(DllName))
                     {
-                        stream.CopyTo(fs);
+                        if (stream == null)
+                        {
+                            throw new InvalidOperationException("Embedded payload " + DllName + " was not found inside this setup executable.");
+                        }
+
+                        using (FileStream fs = new FileStream(targetPath, FileMode.Create, FileAccess.Write, FileShare.None))
+                        {
+                            stream.CopyTo(fs);
+                        }
                     }
+                    return;
                 }
-                catch (IOException)
+                catch (IOException ex)
                 {
-                    throw new IOException("Classic Outlook is currently locking " + DllName + ". Please close Classic Outlook completely and try again.");
+                    lastIoErr = ex;
+                    Thread.Sleep(250);
+                }
+                catch (UnauthorizedAccessException ex)
+                {
+                    lastIoErr = ex;
+                    Thread.Sleep(250);
                 }
             }
+
+            throw new IOException("Classic Outlook is still locking " + DllName + ". Please close Classic Outlook completely and try again.", lastIoErr);
         }
 
         private static void DeleteSubKeySafe(RegistryKey root, string path)
@@ -373,8 +458,171 @@ namespace DragNGoSetup
         }
     }
 
+    /// <summary>
+    /// Compact progress window used during /autoupdate (launched from Settings -> About -> Install)
+    /// or when closing Outlook automatically during manual Update.
+    /// Waits for OUTLOOK.EXE to exit, applies the update, and reopens Classic Outlook automatically.
+    /// </summary>
+    internal sealed class AutoUpdateForm : Form
+    {
+        private readonly bool _allUsers;
+        private readonly int _intervalMinutes;
+        private readonly string _outlookExePath;
+        private readonly float _dpiScale;
+        private readonly Label _lblStep;
+        private readonly Button _btnCancel;
+        private volatile bool _cancelled;
+
+        public AutoUpdateForm(bool allUsers, int intervalMinutes, string outlookExePath)
+        {
+            _allUsers = allUsers;
+            _intervalMinutes = intervalMinutes;
+            _outlookExePath = !string.IsNullOrEmpty(outlookExePath)
+                ? outlookExePath
+                : InstallerCore.DetectRunningOutlookExePath();
+
+            _dpiScale = DetectDpi();
+            AutoScaleMode = AutoScaleMode.None;
+            Text = "Updating Drag-N-Go to v" + InstallerCore.Version;
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false;
+            MinimizeBox = false;
+            StartPosition = FormStartPosition.CenterScreen;
+            TopMost = true;
+            BackColor = Color.White;
+            Font = new Font("Segoe UI", 9.5f, FontStyle.Regular);
+            ClientSize = new Size(S(430), S(168));
+
+            try
+            {
+                Icon = Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location);
+            }
+            catch { }
+
+            Label lblTitle = new Label();
+            lblTitle.Text = "Updating Drag-N-Go to v" + InstallerCore.Version + "...";
+            lblTitle.Font = new Font("Segoe UI", 11.5f, FontStyle.Bold);
+            lblTitle.ForeColor = Color.FromArgb(27, 31, 35);
+            lblTitle.AutoSize = true;
+            lblTitle.Location = new Point(S(20), S(18));
+            Controls.Add(lblTitle);
+
+            _lblStep = new Label();
+            _lblStep.Text = "Waiting for Classic Outlook to close...";
+            _lblStep.ForeColor = Color.FromArgb(82, 92, 104);
+            _lblStep.Location = new Point(S(20), S(48));
+            _lblStep.Size = new Size(S(390), S(38));
+            Controls.Add(_lblStep);
+
+            ProgressBar bar = new ProgressBar();
+            bar.Style = ProgressBarStyle.Marquee;
+            bar.MarqueeAnimationSpeed = 25;
+            bar.Location = new Point(S(20), S(90));
+            bar.Size = new Size(S(390), S(18));
+            Controls.Add(bar);
+
+            _btnCancel = new Button();
+            _btnCancel.Text = "Cancel";
+            _btnCancel.Size = new Size(S(88), S(30));
+            _btnCancel.Location = new Point(S(322), S(122));
+            _btnCancel.FlatStyle = FlatStyle.System;
+            _btnCancel.Click += delegate
+            {
+                _cancelled = true;
+                Close();
+            };
+            Controls.Add(_btnCancel);
+
+            Shown += delegate
+            {
+                ThreadPool.QueueUserWorkItem(RunUpdateWorker);
+            };
+        }
+
+        private float DetectDpi()
+        {
+            try
+            {
+                uint d = InstallerCore.GetDpiForWindow(Handle);
+                if (d >= 96) return d / 96f;
+            }
+            catch { }
+            return 1.0f;
+        }
+
+        private int S(int px) { return (int)Math.Round(px * _dpiScale); }
+
+        private void SetStepText(string text)
+        {
+            if (IsDisposed || !IsHandleCreated) return;
+            try
+            {
+                BeginInvoke(new Action(delegate { _lblStep.Text = text; }));
+            }
+            catch { }
+        }
+
+        private void RunUpdateWorker(object state)
+        {
+            try
+            {
+                // Give Outlook ~600ms to process Quit() from the add-in, then also send graceful CloseMainWindow if still open
+                Thread.Sleep(600);
+                int waitedMs = 0;
+                bool sentFallbackClose = false;
+
+                while (InstallerCore.IsOutlookRunning())
+                {
+                    if (_cancelled) return;
+
+                    if (!sentFallbackClose && waitedMs >= 1500)
+                    {
+                        sentFallbackClose = true;
+                        InstallerCore.RequestGracefulOutlookClose();
+                    }
+
+                    if (waitedMs >= 4000)
+                    {
+                        SetStepText("Waiting for Classic Outlook to finish closing (save any open drafts if prompted)...");
+                    }
+
+                    Thread.Sleep(300);
+                    waitedMs += 300;
+                }
+
+                if (_cancelled) return;
+
+                SetStepText("Installing Drag-N-Go v" + InstallerCore.Version + "...");
+                InstallerCore.Install(_allUsers, _intervalMinutes);
+
+                if (_cancelled) return;
+
+                SetStepText("Update complete! Reopening Classic Outlook...");
+                InstallerCore.LaunchOutlook(_outlookExePath);
+                Thread.Sleep(1100);
+
+                if (!IsDisposed && IsHandleCreated)
+                {
+                    BeginInvoke(new Action(delegate { Close(); }));
+                }
+            }
+            catch (Exception ex)
+            {
+                if (!IsDisposed && IsHandleCreated)
+                {
+                    BeginInvoke(new Action(delegate
+                    {
+                        MessageBox.Show(this, ex.Message, "Update Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        Close();
+                    }));
+                }
+            }
+        }
+    }
+
     internal sealed class SetupForm : Form
     {
+        private readonly float _dpiScale;
         private readonly Label _lblStatus;
         private readonly Label _lblWarning;
         private readonly CheckBox _chkAllUsers;
@@ -384,12 +632,14 @@ namespace DragNGoSetup
 
         public SetupForm(bool defaultAllUsers, bool startOnUninstall)
         {
+            _dpiScale = DetectDpi();
+            AutoScaleMode = AutoScaleMode.None;
             Text = "Drag-N-Go Setup v" + InstallerCore.Version;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             MinimizeBox = true;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(440, 295);
+            ClientSize = new Size(S(470), S(320));
             BackColor = Color.FromArgb(245, 246, 248);
             Font = new Font("Segoe UI", 9.5f, FontStyle.Regular);
 
@@ -402,13 +652,12 @@ namespace DragNGoSetup
             // Header panel
             Panel header = new Panel();
             header.Dock = DockStyle.Top;
-            header.Height = 82;
+            header.Height = S(86);
             header.BackColor = Color.White;
-            header.Padding = new Padding(16, 14, 16, 12);
 
             PictureBox pic = new PictureBox();
-            pic.Size = new Size(48, 48);
-            pic.Location = new Point(16, 17);
+            pic.Size = new Size(S(48), S(48));
+            pic.Location = new Point(S(16), S(18));
             pic.SizeMode = PictureBoxSizeMode.Zoom;
             if (Icon != null)
             {
@@ -420,14 +669,14 @@ namespace DragNGoSetup
             lblTitle.Font = new Font("Segoe UI", 12.5f, FontStyle.Bold);
             lblTitle.ForeColor = Color.FromArgb(27, 31, 35);
             lblTitle.AutoSize = true;
-            lblTitle.Location = new Point(76, 16);
+            lblTitle.Location = new Point(S(76), S(16));
 
             Label lblSub = new Label();
-            lblSub.Text = "Drag emails and attachments straight into any browser.\n100% local — no data ever leaves your computer.";
+            lblSub.Text = "Drag emails and attachments straight into any browser.\n100% local — no email data ever leaves your computer.";
             lblSub.Font = new Font("Segoe UI", 8.8f, FontStyle.Regular);
             lblSub.ForeColor = Color.FromArgb(90, 98, 108);
             lblSub.AutoSize = true;
-            lblSub.Location = new Point(77, 41);
+            lblSub.Location = new Point(S(77), S(42));
 
             Panel divider = new Panel();
             divider.Dock = DockStyle.Bottom;
@@ -442,30 +691,29 @@ namespace DragNGoSetup
 
             // Body controls
             _lblStatus = new Label();
-            _lblStatus.Location = new Point(18, 98);
-            _lblStatus.Size = new Size(404, 38);
+            _lblStatus.Location = new Point(S(18), S(100));
+            _lblStatus.Size = new Size(S(434), S(42));
             _lblStatus.ForeColor = Color.FromArgb(36, 41, 47);
             Controls.Add(_lblStatus);
 
             _lblWarning = new Label();
-            _lblWarning.Location = new Point(18, 140);
-            _lblWarning.Size = new Size(404, 34);
-            _lblWarning.ForeColor = Color.FromArgb(156, 87, 0);
+            _lblWarning.Location = new Point(S(18), S(146));
+            _lblWarning.Size = new Size(S(434), S(40));
             _lblWarning.Font = new Font("Segoe UI", 8.8f, FontStyle.Regular);
             Controls.Add(_lblWarning);
 
             _chkAllUsers = new CheckBox();
             _chkAllUsers.Text = "Install for all users on this computer (requires Administrator)";
             _chkAllUsers.AutoSize = true;
-            _chkAllUsers.Location = new Point(18, 184);
+            _chkAllUsers.Location = new Point(S(18), S(194));
             _chkAllUsers.Checked = defaultAllUsers;
             _chkAllUsers.CheckedChanged += delegate { RefreshState(); };
             Controls.Add(_chkAllUsers);
 
             Label lblInfo = new Label();
             lblInfo.Text = "Temp files are saved to %TEMP%\\Drag-N-Go and cleaned every 30 min + on Outlook start/close.";
-            lblInfo.Location = new Point(18, 210);
-            lblInfo.Size = new Size(404, 30);
+            lblInfo.Location = new Point(S(18), S(222));
+            lblInfo.Size = new Size(S(434), S(34));
             lblInfo.Font = new Font("Segoe UI", 8.2f, FontStyle.Regular);
             lblInfo.ForeColor = Color.FromArgb(108, 119, 133);
             Controls.Add(lblInfo);
@@ -473,8 +721,8 @@ namespace DragNGoSetup
             // Footer buttons
             _btnInstall = new Button();
             _btnInstall.Text = "Install";
-            _btnInstall.Size = new Size(118, 32);
-            _btnInstall.Location = new Point(18, 248);
+            _btnInstall.Size = new Size(S(120), S(34));
+            _btnInstall.Location = new Point(S(18), S(268));
             _btnInstall.BackColor = Color.FromArgb(0, 120, 212);
             _btnInstall.ForeColor = Color.White;
             _btnInstall.FlatStyle = FlatStyle.Flat;
@@ -485,16 +733,16 @@ namespace DragNGoSetup
 
             _btnUninstall = new Button();
             _btnUninstall.Text = "Uninstall";
-            _btnUninstall.Size = new Size(96, 32);
-            _btnUninstall.Location = new Point(144, 248);
+            _btnUninstall.Size = new Size(S(100), S(34));
+            _btnUninstall.Location = new Point(S(146), S(268));
             _btnUninstall.FlatStyle = FlatStyle.System;
             _btnUninstall.Click += OnUninstallClick;
             Controls.Add(_btnUninstall);
 
             _btnClose = new Button();
             _btnClose.Text = "Close";
-            _btnClose.Size = new Size(84, 32);
-            _btnClose.Location = new Point(338, 248);
+            _btnClose.Size = new Size(S(88), S(34));
+            _btnClose.Location = new Point(S(364), S(268));
             _btnClose.FlatStyle = FlatStyle.System;
             _btnClose.Click += delegate { Close(); };
             Controls.Add(_btnClose);
@@ -518,6 +766,19 @@ namespace DragNGoSetup
                 };
             }
         }
+
+        private float DetectDpi()
+        {
+            try
+            {
+                uint d = InstallerCore.GetDpiForWindow(Handle);
+                if (d >= 96) return d / 96f;
+            }
+            catch { }
+            return 1.0f;
+        }
+
+        private int S(int px) { return (int)Math.Round(px * _dpiScale); }
 
         private void RefreshState()
         {
@@ -548,12 +809,13 @@ namespace DragNGoSetup
 
             if (InstallerCore.IsOutlookRunning())
             {
-                _lblWarning.Text = "Classic Outlook is currently open. Close Outlook completely before installing or updating, then reopen it to see Drag-N-Go on the ribbon.";
+                _lblWarning.ForeColor = Color.FromArgb(156, 87, 0);
+                _lblWarning.Text = "Classic Outlook is currently running. Clicking " + _btnInstall.Text + " will offer to close Outlook automatically, install, and reopen it.";
             }
             else
             {
-                _lblWarning.Text = "Ready. After installing, open Classic Outlook and look for Drag-N-Go on the right side of the Home ribbon.";
                 _lblWarning.ForeColor = Color.FromArgb(27, 94, 32);
+                _lblWarning.Text = "Ready. After installing, open Classic Outlook and look for Drag-N-Go on the right side of the Home ribbon.";
             }
         }
 
@@ -566,13 +828,39 @@ namespace DragNGoSetup
                 return;
             }
 
+            // If Classic Outlook is open, offer a clean one-click close -> update -> reopen!
+            if (InstallerCore.IsOutlookRunning())
+            {
+                DialogResult res = MessageBox.Show(
+                    this,
+                    "Classic Outlook must close briefly to complete installation, and will reopen automatically once finished.\n\nMake sure any open drafts are saved. Close Classic Outlook and continue?",
+                    "Close Classic Outlook to Continue",
+                    MessageBoxButtons.OKCancel,
+                    MessageBoxIcon.Information);
+
+                if (res != DialogResult.OK)
+                {
+                    return;
+                }
+
+                string outlookPath = InstallerCore.DetectRunningOutlookExePath();
+                InstallerCore.RequestGracefulOutlookClose();
+                Hide();
+                using (AutoUpdateForm progress = new AutoUpdateForm(allUsers, 30, outlookPath))
+                {
+                    progress.ShowDialog();
+                }
+                Close();
+                return;
+            }
+
             try
             {
                 InstallerCore.Install(allUsers, 30);
                 RefreshState();
                 MessageBox.Show(
                     this,
-                    "Drag-N-Go was installed successfully!\n\nClose Classic Outlook completely (if open) and reopen it.\nYou will see the 'Drag-N-Go' icon on the far right side of the Home ribbon.",
+                    "Drag-N-Go v" + InstallerCore.Version + " was installed successfully!\n\nOpen Classic Outlook to see Drag-N-Go on the far right side of the Home ribbon.",
                     "Drag-N-Go Installed",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Information);
@@ -621,10 +909,7 @@ namespace DragNGoSetup
                 Process.Start(psi);
                 Close();
             }
-            catch
-            {
-                // User cancelled UAC prompt
-            }
+            catch { }
         }
     }
 
@@ -636,11 +921,14 @@ namespace DragNGoSetup
             bool silent = false;
             bool uninstall = false;
             bool allUsers = false;
+            bool autoUpdate = false;
             int intervalMinutes = 30;
+            string outlookPath = null;
 
             for (int i = 0; i < args.Length; i++)
             {
-                string arg = (args[i] ?? string.Empty).Trim().ToLowerInvariant();
+                string raw = (args[i] ?? string.Empty).Trim();
+                string arg = raw.ToLowerInvariant();
                 if (arg == "/silent" || arg == "-silent" || arg == "/s" || arg == "/quiet" || arg == "/q")
                 {
                     silent = true;
@@ -653,6 +941,10 @@ namespace DragNGoSetup
                 {
                     allUsers = true;
                 }
+                else if (arg == "/autoupdate" || arg == "-autoupdate")
+                {
+                    autoUpdate = true;
+                }
                 else if (arg.StartsWith("/interval=") || arg.StartsWith("-interval="))
                 {
                     int parsed;
@@ -660,6 +952,10 @@ namespace DragNGoSetup
                     {
                         intervalMinutes = parsed;
                     }
+                }
+                else if (arg.StartsWith("/outlook=") || arg.StartsWith("-outlook="))
+                {
+                    outlookPath = raw.Substring(9).Trim('"');
                 }
             }
 
@@ -685,6 +981,13 @@ namespace DragNGoSetup
 
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+
+            if (autoUpdate)
+            {
+                Application.Run(new AutoUpdateForm(allUsers, intervalMinutes, outlookPath));
+                return 0;
+            }
+
             Application.Run(new SetupForm(allUsers, uninstall));
             return 0;
         }

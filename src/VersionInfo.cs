@@ -3,8 +3,8 @@ namespace OutlookBrowserDrag
     internal static class VersionInfo
     {
         public const string ProductName = "Drag-N-Go";
-        public const string DisplayVersion = "1.1";
-        public const string AssemblyVersionString = "1.1.0.0";
+        public const string DisplayVersion = "1.2";
+        public const string AssemblyVersionString = "1.2.0.0";
         public const string Developer = "Dave Charest";
 
         public const string GitHubOwner = "DCharest-Andover";
@@ -30,7 +30,13 @@ namespace OutlookBrowserDrag
             return new ReleaseEntry[]
             {
                 new ReleaseEntry(
-                    "Version 1.1  (Current Release)",
+                    "Version 1.2  (Current Release)",
+                    "Streamlined one-click updater: clicking Install warns that Outlook must close briefly, then automatically closes Settings and Classic Outlook, installs the update, and reopens Outlook.",
+                    "Running Drag-N-Go-Setup.exe directly while Outlook is open now also offers to close and reopen Classic Outlook automatically.",
+                    "Added Per-Monitor HiDPI scaling to the Setup and Update progress windows."
+                ),
+                new ReleaseEntry(
+                    "Version 1.1",
                     "Combined Drag-N-Go toggle and Settings into a sleek single Split Button so the ribbon group stays compact on crowded work ribbons.",
                     "Assigned the Drag-N-Go icon directly to the ribbon group so narrow Outlook windows never show a generic placeholder circle when collapsed.",
                     "Fixed Per-Monitor HiDPI scaling in the Settings, About, and Changelog tabs so text never clips at 150%-200% scaling."

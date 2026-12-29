@@ -206,9 +206,37 @@ namespace OutlookBrowserDrag
                 {
                     _config = AddinConfig.Load();
                 }
-                using (SettingsDialog dlg = new SettingsDialog(_config, _tempManager, _isActive))
+
+                bool quitRequested = false;
+                using (SettingsDialog dlg = new SettingsDialog(_config, _tempManager, _isActive, delegate { quitRequested = true; }))
                 {
                     dlg.ShowDialog();
+                }
+
+                if (quitRequested && _outlookApp != null)
+                {
+                    // Defer Quit() slightly on Outlook's STA message loop after ShowDialog has fully exited
+                    if (_staHostControl != null && _staHostControl.IsHandleCreated && !_staHostControl.IsDisposed)
+                    {
+                        _staHostControl.BeginInvoke(new Action(delegate
+                        {
+                            try
+                            {
+                                dynamic app = _outlookApp;
+                                app.Quit();
+                            }
+                            catch { }
+                        }));
+                    }
+                    else
+                    {
+                        try
+                        {
+                            dynamic app = _outlookApp;
+                            app.Quit();
+                        }
+                        catch { }
+                    }
                 }
             }
             catch (Exception ex)
