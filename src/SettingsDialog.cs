@@ -1,24 +1,29 @@
 using System;
 using System.Diagnostics;
 using System.Drawing;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 
 namespace OutlookBrowserDrag
 {
     /// <summary>
-    /// Spacious, DPI-safe tabbed Settings window opened from the icon-only Settings gear button.
+    /// Spacious, Per-Monitor HiDPI-safe tabbed Settings window opened from the icon-only Settings gear button.
     /// Tabs:
-    ///   1. Settings  — Convert attached .msg files to PDF (checked by default) + local storage summary
-    ///   2. About     — Version, Developer (Dave Charest), Repo link, and Check for Updates (GitHub Releases)
+    ///   1. Settings  — Convert attached .msg files to PDF + local storage & cleanup summary
+    ///   2. About     — Version, Developer (Dave Charest), GitHub link, and Check for Updates
     ///   3. Changelog — Clean, readable formatted release history (v1.0 + Beta 0.x history)
     /// </summary>
     internal sealed class SettingsDialog : Form
     {
+        [DllImport("user32.dll")]
+        private static extern uint GetDpiForWindow(IntPtr hwnd);
+
         private readonly AddinConfig _config;
         private readonly TempFileManager _tempManager;
         private readonly bool _isActive;
         private readonly Bitmap _logoBitmap;
+        private readonly float _dpiScale;
 
         private CheckBox _chkConvertMsg;
         private Button _btnCheckUpdates;
@@ -33,25 +38,28 @@ namespace OutlookBrowserDrag
             _tempManager = tempManager;
             _isActive = isActive;
 
+            // Measure live monitor DPI (Outlook is Per-Monitor DPI Aware, often 150%-200% on HiDPI screens)
+            _dpiScale = DetectCurrentDpiScale();
+
+            AutoScaleMode = AutoScaleMode.None;
             Text = VersionInfo.ProductName + " Settings";
-            FormBorderStyle = FormBorderStyle.FixedDialog;
+            FormBorderStyle = FormBorderStyle.Sizable;
             MaximizeBox = false;
             MinimizeBox = false;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.CenterScreen;
-            AutoScaleMode = AutoScaleMode.Font;
             Font = new Font("Segoe UI", 9.5f, FontStyle.Regular);
             BackColor = Color.FromArgb(245, 246, 248);
-            ClientSize = new Size(560, 440);
+            ClientSize = new Size(S(600), S(510));
+            MinimumSize = new Size(S(540), S(450));
 
-            _logoBitmap = RibbonIconRenderer.RenderMailOutTopLeftBitmap(64, _isActive);
+            _logoBitmap = RibbonIconRenderer.RenderMailOutTopLeftBitmap(S(64), _isActive);
 
-            // Root container with Dock layout so nothing ever overlaps or clips at any DPI
+            // Bottom footer bar with Dock + FlowLayoutPanel so Close is always visible at any DPI
             Panel footerPanel = new Panel();
             footerPanel.Dock = DockStyle.Bottom;
-            footerPanel.Height = 54;
+            footerPanel.Height = S(56);
             footerPanel.BackColor = Color.FromArgb(245, 246, 248);
-            footerPanel.Padding = new Padding(16, 10, 16, 12);
 
             Panel footerBorder = new Panel();
             footerBorder.Dock = DockStyle.Top;
@@ -59,26 +67,34 @@ namespace OutlookBrowserDrag
             footerBorder.BackColor = Color.FromArgb(221, 225, 230);
             footerPanel.Controls.Add(footerBorder);
 
+            FlowLayoutPanel footerButtons = new FlowLayoutPanel();
+            footerButtons.Dock = DockStyle.Fill;
+            footerButtons.FlowDirection = FlowDirection.RightToLeft;
+            footerButtons.WrapContents = false;
+            footerButtons.Padding = new Padding(S(16), S(11), S(16), S(11));
+
             Button btnClose = new Button();
             btnClose.Text = "Close";
-            btnClose.Size = new Size(92, 32);
-            btnClose.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            btnClose.Location = new Point(452, 11);
+            btnClose.Size = new Size(S(96), S(32));
             btnClose.BackColor = Color.FromArgb(0, 120, 212);
             btnClose.ForeColor = Color.White;
             btnClose.FlatStyle = FlatStyle.Flat;
             btnClose.FlatAppearance.BorderSize = 0;
             btnClose.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
+            btnClose.Margin = new Padding(0);
             btnClose.Click += delegate { Close(); };
-            footerPanel.Controls.Add(btnClose);
+            footerButtons.Controls.Add(btnClose);
+            footerPanel.Controls.Add(footerButtons);
 
+            // Main tabbed content host
             Panel contentHost = new Panel();
             contentHost.Dock = DockStyle.Fill;
-            contentHost.Padding = new Padding(14, 14, 14, 8);
+            contentHost.Padding = new Padding(S(14), S(12), S(14), S(8));
 
             TabControl tabs = new TabControl();
             tabs.Dock = DockStyle.Fill;
             tabs.Font = new Font("Segoe UI", 9.5f, FontStyle.Regular);
+            tabs.Padding = new Point(S(14), S(6));
 
             tabs.TabPages.Add(BuildSettingsTab());
             tabs.TabPages.Add(BuildAboutTab());
@@ -92,40 +108,77 @@ namespace OutlookBrowserDrag
             CancelButton = btnClose;
         }
 
+        private float DetectCurrentDpiScale()
+        {
+            try
+            {
+                // Ensure handle exists so GetDpiForWindow reads the exact monitor DPI
+                IntPtr h = Handle;
+                if (h != IntPtr.Zero)
+                {
+                    uint winDpi = GetDpiForWindow(h);
+                    if (winDpi >= 96)
+                    {
+                        return winDpi / 96f;
+                    }
+                }
+            }
+            catch
+            {
+                // Older Windows fallback
+            }
+
+            try
+            {
+                using (Graphics g = CreateGraphics())
+                {
+                    if (g.DpiX >= 96f)
+                    {
+                        return g.DpiX / 96f;
+                    }
+                }
+            }
+            catch { }
+
+            return 1.0f;
+        }
+
+        private int S(int px96)
+        {
+            return (int)Math.Round(px96 * _dpiScale);
+        }
+
         private TabPage BuildSettingsTab()
         {
             TabPage page = new TabPage("Settings");
             page.BackColor = Color.White;
-            page.Padding = new Padding(20, 18, 20, 18);
+            page.AutoScroll = true;
+            page.Padding = new Padding(S(20), S(18), S(20), S(18));
 
             TableLayoutPanel layout = new TableLayoutPanel();
-            layout.Dock = DockStyle.Fill;
+            layout.Dock = DockStyle.Top;
+            layout.AutoSize = true;
+            layout.AutoSizeMode = AutoSizeMode.GrowAndShrink;
             layout.ColumnCount = 1;
             layout.RowCount = 6;
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // Export heading
-            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // Convert .msg checkbox
-            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // Helper description
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 22f)); // Spacer / divider
-            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // Local storage heading
-            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100f)); // Local storage details
 
             Label lblExportHeading = new Label();
             lblExportHeading.Text = "Export Options";
             lblExportHeading.Font = new Font("Segoe UI", 10.5f, FontStyle.Bold);
             lblExportHeading.ForeColor = Color.FromArgb(27, 31, 35);
             lblExportHeading.AutoSize = true;
-            lblExportHeading.Margin = new Padding(0, 0, 0, 10);
+            lblExportHeading.Margin = new Padding(0, 0, 0, S(10));
             layout.Controls.Add(lblExportHeading, 0, 0);
 
             _chkConvertMsg = new CheckBox();
-            _chkConvertMsg.Text = "Convert attached .msg files to PDF (and extract their attachments)";
+            _chkConvertMsg.Text = "Convert attached .msg files to PDF";
             _chkConvertMsg.Font = new Font("Segoe UI", 9.5f, FontStyle.Regular);
             _chkConvertMsg.ForeColor = Color.FromArgb(27, 31, 35);
             _chkConvertMsg.AutoSize = true;
             _chkConvertMsg.Checked = _config.ConvertAttachedMsgToPdf;
             _chkConvertMsg.Enabled = !_config.IsConvertAttachedMsgPolicyLocked;
-            _chkConvertMsg.Margin = new Padding(2, 0, 0, 6);
+            _chkConvertMsg.Margin = new Padding(S(2), 0, 0, S(6));
             _chkConvertMsg.CheckedChanged += delegate
             {
                 _config.SaveConvertAttachedMsgPreference(_chkConvertMsg.Checked);
@@ -138,40 +191,33 @@ namespace OutlookBrowserDrag
 
             Label lblMsgHelp = new Label();
             lblMsgHelp.AutoSize = true;
-            lblMsgHelp.MaximumSize = new Size(465, 0);
+            lblMsgHelp.MaximumSize = new Size(S(465), 0);
             lblMsgHelp.Font = new Font("Segoe UI", 8.8f, FontStyle.Regular);
             lblMsgHelp.ForeColor = Color.FromArgb(95, 105, 118);
-            lblMsgHelp.Margin = new Padding(22, 0, 0, 0);
+            lblMsgHelp.Margin = new Padding(S(22), 0, 0, S(4));
             lblMsgHelp.Text = _config.IsConvertAttachedMsgPolicyLocked
-                ? "This setting is managed by your administrator via Group Policy."
-                : "When checked, any Outlook email (.msg) attached to a dragged message is also converted to a PDF and its inner attachments are included in the drop.";
+                ? "This option is managed by your administrator via Group Policy."
+                : "When checked, any Outlook email (.msg) attached to a dragged message is also converted to PDF and its inner attachments are extracted automatically.";
             layout.Controls.Add(lblMsgHelp, 0, 2);
 
-            Panel divider = new Panel();
-            divider.Dock = DockStyle.Fill;
-            divider.Padding = new Padding(0, 11, 0, 10);
-            Panel line = new Panel();
-            line.Dock = DockStyle.Top;
-            line.Height = 1;
-            line.BackColor = Color.FromArgb(228, 232, 237);
-            divider.Controls.Add(line);
-            layout.Controls.Add(divider, 0, 3);
+            layout.Controls.Add(CreateHorizontalDivider(), 0, 3);
 
             Label lblStorageHeading = new Label();
             lblStorageHeading.Text = "Local Storage & Cleanup";
             lblStorageHeading.Font = new Font("Segoe UI", 10.5f, FontStyle.Bold);
             lblStorageHeading.ForeColor = Color.FromArgb(27, 31, 35);
             lblStorageHeading.AutoSize = true;
-            lblStorageHeading.Margin = new Padding(0, 4, 0, 10);
+            lblStorageHeading.Margin = new Padding(0, S(4), 0, S(10));
             layout.Controls.Add(lblStorageHeading, 0, 4);
 
-            // Clean 2-column summary table so values never overlap or truncate awkwardly
+            // AutoSize column 0 ensures labels never wrap or get clipped at any DPI
             TableLayoutPanel infoGrid = new TableLayoutPanel();
             infoGrid.Dock = DockStyle.Top;
             infoGrid.AutoSize = true;
+            infoGrid.AutoSizeMode = AutoSizeMode.GrowAndShrink;
             infoGrid.ColumnCount = 2;
             infoGrid.RowCount = 4;
-            infoGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 115f));
+            infoGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             infoGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
 
             string tempPath = _tempManager != null ? _tempManager.RootTempDir : @"%TEMP%\Drag-N-Go";
@@ -189,33 +235,32 @@ namespace OutlookBrowserDrag
         {
             TabPage page = new TabPage("About");
             page.BackColor = Color.White;
-            page.Padding = new Padding(20, 18, 20, 18);
+            page.AutoScroll = true;
+            page.Padding = new Padding(S(20), S(18), S(20), S(18));
 
             TableLayoutPanel layout = new TableLayoutPanel();
-            layout.Dock = DockStyle.Fill;
+            layout.Dock = DockStyle.Top;
+            layout.AutoSize = true;
+            layout.AutoSizeMode = AutoSizeMode.GrowAndShrink;
             layout.ColumnCount = 1;
             layout.RowCount = 5;
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // Header row
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 18f)); // Divider
-            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // Metadata grid
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 18f)); // Divider
-            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100f)); // Updates section
 
-            // App icon + name header
+            // App icon + title header
             TableLayoutPanel headerGrid = new TableLayoutPanel();
             headerGrid.Dock = DockStyle.Top;
             headerGrid.AutoSize = true;
+            headerGrid.AutoSizeMode = AutoSizeMode.GrowAndShrink;
             headerGrid.ColumnCount = 2;
             headerGrid.RowCount = 1;
-            headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 62f));
+            headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
 
             PictureBox pic = new PictureBox();
-            pic.Size = new Size(48, 48);
+            pic.Size = new Size(S(48), S(48));
             pic.SizeMode = PictureBoxSizeMode.Zoom;
             pic.Image = _logoBitmap;
-            pic.Margin = new Padding(0, 2, 12, 0);
+            pic.Margin = new Padding(0, S(2), S(14), 0);
             headerGrid.Controls.Add(pic, 0, 0);
 
             FlowLayoutPanel titleStack = new FlowLayoutPanel();
@@ -229,14 +274,15 @@ namespace OutlookBrowserDrag
             lblApp.Font = new Font("Segoe UI", 14f, FontStyle.Bold);
             lblApp.ForeColor = Color.FromArgb(27, 31, 35);
             lblApp.AutoSize = true;
-            lblApp.Margin = new Padding(0, 0, 0, 2);
+            lblApp.Margin = new Padding(0, 0, 0, S(2));
             titleStack.Controls.Add(lblApp);
 
             Label lblTagline = new Label();
             lblTagline.Text = "Classic Outlook to Web Browser Drag-and-Drop Add-in";
-            lblTagline.Font = new Font("Segoe UI", 9.2f, FontStyle.Regular);
+            lblTagline.Font = new Font("Segoe UI", 9.0f, FontStyle.Regular);
             lblTagline.ForeColor = Color.FromArgb(95, 105, 118);
             lblTagline.AutoSize = true;
+            lblTagline.MaximumSize = new Size(S(420), 0);
             lblTagline.Margin = new Padding(0);
             titleStack.Controls.Add(lblTagline);
 
@@ -245,13 +291,14 @@ namespace OutlookBrowserDrag
 
             layout.Controls.Add(CreateHorizontalDivider(), 0, 1);
 
-            // Version / Developer / GitHub details
+            // Version / Developer / GitHub rows — AutoSize column 0 so labels never clip!
             TableLayoutPanel metaGrid = new TableLayoutPanel();
             metaGrid.Dock = DockStyle.Top;
             metaGrid.AutoSize = true;
+            metaGrid.AutoSizeMode = AutoSizeMode.GrowAndShrink;
             metaGrid.ColumnCount = 2;
             metaGrid.RowCount = 3;
-            metaGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 105f));
+            metaGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             metaGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
 
             AddKeyValueRow(metaGrid, 0, "Version:", VersionInfo.DisplayVersion);
@@ -262,15 +309,15 @@ namespace OutlookBrowserDrag
             lblRepoKey.Font = new Font("Segoe UI", 9.2f, FontStyle.Bold);
             lblRepoKey.ForeColor = Color.FromArgb(66, 74, 83);
             lblRepoKey.AutoSize = true;
-            lblRepoKey.Margin = new Padding(0, 4, 8, 4);
+            lblRepoKey.Margin = new Padding(0, S(4), S(14), S(4));
             metaGrid.Controls.Add(lblRepoKey, 0, 2);
 
             LinkLabel lnkRepo = new LinkLabel();
             lnkRepo.Text = VersionInfo.RepoUrl;
-            lnkRepo.Font = new Font("Segoe UI", 9.2f, FontStyle.Regular);
+            lnkRepo.Font = new Font("Segoe UI", 9.0f, FontStyle.Regular);
             lnkRepo.AutoSize = true;
             lnkRepo.LinkColor = Color.FromArgb(0, 120, 212);
-            lnkRepo.Margin = new Padding(0, 4, 0, 4);
+            lnkRepo.Margin = new Padding(0, S(4), 0, S(4));
             lnkRepo.LinkClicked += delegate { OpenUrlSafe(VersionInfo.RepoUrl); };
             metaGrid.Controls.Add(lnkRepo, 1, 2);
 
@@ -280,36 +327,39 @@ namespace OutlookBrowserDrag
 
             // Updates section
             FlowLayoutPanel updatesPanel = new FlowLayoutPanel();
-            updatesPanel.Dock = DockStyle.Fill;
+            updatesPanel.Dock = DockStyle.Top;
+            updatesPanel.AutoSize = true;
+            updatesPanel.AutoSizeMode = AutoSizeMode.GrowAndShrink;
             updatesPanel.FlowDirection = FlowDirection.TopDown;
             updatesPanel.WrapContents = false;
+            updatesPanel.Margin = new Padding(0, S(4), 0, 0);
 
             Label lblUpdatesHeading = new Label();
             lblUpdatesHeading.Text = "Updates";
             lblUpdatesHeading.Font = new Font("Segoe UI", 10.5f, FontStyle.Bold);
             lblUpdatesHeading.ForeColor = Color.FromArgb(27, 31, 35);
             lblUpdatesHeading.AutoSize = true;
-            lblUpdatesHeading.Margin = new Padding(0, 0, 0, 8);
+            lblUpdatesHeading.Margin = new Padding(0, 0, 0, S(8));
             updatesPanel.Controls.Add(lblUpdatesHeading);
 
             FlowLayoutPanel buttonRow = new FlowLayoutPanel();
             buttonRow.FlowDirection = FlowDirection.LeftToRight;
             buttonRow.AutoSize = true;
             buttonRow.WrapContents = false;
-            buttonRow.Margin = new Padding(0, 0, 0, 8);
+            buttonRow.Margin = new Padding(0, 0, 0, S(8));
 
             _btnCheckUpdates = new Button();
             _btnCheckUpdates.Text = "Check for Updates";
-            _btnCheckUpdates.Size = new Size(145, 31);
+            _btnCheckUpdates.Size = new Size(S(155), S(32));
             _btnCheckUpdates.FlatStyle = FlatStyle.System;
             _btnCheckUpdates.Enabled = !_config.DisableUpdateCheck;
-            _btnCheckUpdates.Margin = new Padding(0, 0, 8, 0);
+            _btnCheckUpdates.Margin = new Padding(0, 0, S(10), 0);
             _btnCheckUpdates.Click += OnCheckUpdatesClick;
             buttonRow.Controls.Add(_btnCheckUpdates);
 
             _btnInstallUpdate = new Button();
             _btnInstallUpdate.Text = "Download && Install";
-            _btnInstallUpdate.Size = new Size(145, 31);
+            _btnInstallUpdate.Size = new Size(S(155), S(32));
             _btnInstallUpdate.BackColor = Color.FromArgb(0, 120, 212);
             _btnInstallUpdate.ForeColor = Color.White;
             _btnInstallUpdate.FlatStyle = FlatStyle.Flat;
@@ -324,10 +374,10 @@ namespace OutlookBrowserDrag
 
             _lblUpdateStatus = new Label();
             _lblUpdateStatus.AutoSize = true;
-            _lblUpdateStatus.MaximumSize = new Size(465, 0);
-            _lblUpdateStatus.Font = new Font("Segoe UI", 9.0f, FontStyle.Regular);
+            _lblUpdateStatus.MaximumSize = new Size(S(490), 0);
+            _lblUpdateStatus.Font = new Font("Segoe UI", 8.8f, FontStyle.Regular);
             _lblUpdateStatus.ForeColor = Color.FromArgb(95, 105, 118);
-            _lblUpdateStatus.Margin = new Padding(0, 0, 0, 4);
+            _lblUpdateStatus.Margin = new Padding(0, 0, 0, S(4));
             _lblUpdateStatus.Text = _config.DisableUpdateCheck
                 ? "Update checks are disabled by your administrator."
                 : "Checks GitHub Releases only when clicked. No email or user data is sent.";
@@ -357,7 +407,7 @@ namespace OutlookBrowserDrag
         {
             TabPage page = new TabPage("Changelog");
             page.BackColor = Color.White;
-            page.Padding = new Padding(16, 14, 16, 14);
+            page.Padding = new Padding(S(16), S(14), S(16), S(14));
 
             RichTextBox rtb = new RichTextBox();
             rtb.Dock = DockStyle.Fill;
@@ -391,8 +441,8 @@ namespace OutlookBrowserDrag
                 {
                     rtb.SelectionFont = bodyFont;
                     rtb.SelectionColor = bodyColor;
-                    rtb.SelectionIndent = 14;
-                    rtb.SelectionHangingIndent = 10;
+                    rtb.SelectionIndent = S(14);
+                    rtb.SelectionHangingIndent = S(10);
                     rtb.AppendText("•  " + entries[i].Bullets[b] + "\r\n");
                 }
 
@@ -476,7 +526,9 @@ namespace OutlookBrowserDrag
 
             string url = _latestUpdateResult.InstallerDownloadUrl;
             string fileName = _latestUpdateResult.InstallerFileName;
-            string tempDir = _tempManager != null ? _tempManager.RootTempDir : System.IO.Path.Combine(System.IO.Path.GetTempPath(), "Drag-N-Go");
+            string tempDir = _tempManager != null
+                ? _tempManager.RootTempDir
+                : System.IO.Path.Combine(System.IO.Path.GetTempPath(), "Drag-N-Go");
 
             _btnInstallUpdate.Enabled = false;
             _btnCheckUpdates.Enabled = false;
@@ -528,32 +580,33 @@ namespace OutlookBrowserDrag
             });
         }
 
-        private static void AddKeyValueRow(TableLayoutPanel grid, int row, string keyText, string valueText)
+        private void AddKeyValueRow(TableLayoutPanel grid, int row, string keyText, string valueText)
         {
             Label lblKey = new Label();
             lblKey.Text = keyText;
             lblKey.Font = new Font("Segoe UI", 9.2f, FontStyle.Bold);
             lblKey.ForeColor = Color.FromArgb(66, 74, 83);
             lblKey.AutoSize = true;
-            lblKey.Margin = new Padding(0, 4, 8, 4);
+            lblKey.Margin = new Padding(0, S(4), S(14), S(4));
 
             Label lblVal = new Label();
             lblVal.Text = valueText;
             lblVal.Font = new Font("Segoe UI", 9.2f, FontStyle.Regular);
             lblVal.ForeColor = Color.FromArgb(27, 31, 35);
             lblVal.AutoSize = true;
-            lblVal.MaximumSize = new Size(365, 0);
-            lblVal.Margin = new Padding(0, 4, 0, 4);
+            lblVal.MaximumSize = new Size(S(365), 0);
+            lblVal.Margin = new Padding(0, S(4), 0, S(4));
 
             grid.Controls.Add(lblKey, 0, row);
             grid.Controls.Add(lblVal, 1, row);
         }
 
-        private static Panel CreateHorizontalDivider()
+        private Panel CreateHorizontalDivider()
         {
             Panel host = new Panel();
-            host.Dock = DockStyle.Fill;
-            host.Padding = new Padding(0, 9, 0, 8);
+            host.Dock = DockStyle.Top;
+            host.Height = S(18);
+            host.Padding = new Padding(0, S(9), 0, S(8));
             Panel line = new Panel();
             line.Dock = DockStyle.Top;
             line.Height = 1;
