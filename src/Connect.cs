@@ -103,20 +103,24 @@ namespace OutlookBrowserDrag
                 "  <ribbon>" +
                 "    <tabs>" +
                 "      <tab idMso=\"" + tabIdMso + "\">" +
-                "        <group id=\"DragNGoGroup\" label=\"Drag-N-Go\">" +
-                "          <toggleButton id=\"DragNGoToggle\" size=\"large\" enabled=\"true\" " +
-                "            getLabel=\"GetButtonLabel\" " +
-                "            getScreentip=\"GetButtonScreentip\" " +
-                "            getSupertip=\"GetButtonSupertip\" " +
-                "            getPressed=\"GetButtonPressed\" " +
-                "            getImage=\"GetButtonImage\" " +
-                "            onAction=\"OnToggleActive\" />" +
-                "          <button id=\"DragNGoSettingsButton\" size=\"normal\" showLabel=\"false\" " +
-                "            label=\"Settings\" " +
-                "            screentip=\"Drag-N-Go Settings\" " +
-                "            supertip=\"Configure .msg conversion, view version and changelog, or check for updates.\" " +
-                "            getImage=\"GetSettingsImage\" " +
-                "            onAction=\"OnSettingsClick\" />" +
+                "        <group id=\"DragNGoGroup\" label=\"Drag-N-Go\" getImage=\"GetButtonImage\">" +
+                "          <splitButton id=\"DragNGoSplit\" size=\"large\">" +
+                "            <toggleButton id=\"DragNGoToggle\" enabled=\"true\" " +
+                "              getLabel=\"GetButtonLabel\" " +
+                "              getScreentip=\"GetButtonScreentip\" " +
+                "              getSupertip=\"GetButtonSupertip\" " +
+                "              getPressed=\"GetButtonPressed\" " +
+                "              getImage=\"GetButtonImage\" " +
+                "              onAction=\"OnToggleActive\" />" +
+                "            <menu id=\"DragNGoMenu\">" +
+                "              <button id=\"DragNGoSettingsButton\" " +
+                "                label=\"Settings...\" " +
+                "                screentip=\"Drag-N-Go Settings\" " +
+                "                supertip=\"Configure .msg conversion, view version and changelog, or check for updates.\" " +
+                "                getImage=\"GetSettingsImage\" " +
+                "                onAction=\"OnSettingsClick\" />" +
+                "            </menu>" +
+                "          </splitButton>" +
                 "        </group>" +
                 "      </tab>" +
                 "    </tabs>" +

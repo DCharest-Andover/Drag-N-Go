@@ -3,8 +3,8 @@ namespace OutlookBrowserDrag
     internal static class VersionInfo
     {
         public const string ProductName = "Drag-N-Go";
-        public const string DisplayVersion = "1.0";
-        public const string AssemblyVersionString = "1.0.0.0";
+        public const string DisplayVersion = "1.1";
+        public const string AssemblyVersionString = "1.1.0.0";
         public const string Developer = "Dave Charest";
 
         public const string GitHubOwner = "DCharest-Andover";
@@ -30,8 +30,13 @@ namespace OutlookBrowserDrag
             return new ReleaseEntry[]
             {
                 new ReleaseEntry(
-                    "Version 1.0  (Current Release)",
-                    "Added clean icon-only Settings gear button on the right side of the ribbon.",
+                    "Version 1.1  (Current Release)",
+                    "Combined Drag-N-Go toggle and Settings into a sleek single Split Button so the ribbon group stays compact on crowded work ribbons.",
+                    "Assigned the Drag-N-Go icon directly to the ribbon group so narrow Outlook windows never show a generic placeholder circle when collapsed.",
+                    "Fixed Per-Monitor HiDPI scaling in the Settings, About, and Changelog tabs so text never clips at 150%-200% scaling."
+                ),
+                new ReleaseEntry(
+                    "Version 1.0",
                     "Added tabbed Settings window with Export Settings, About, Check for Updates (GitHub Releases), and Changelog.",
                     "Added option (enabled by default) to recursively convert attached .msg emails into native PDFs and extract their inner attachments.",
                     "Renamed local temp directory to %TEMP%\\Drag-N-Go and GPO policy path to HKLM\\SOFTWARE\\Policies\\Drag-N-Go.",

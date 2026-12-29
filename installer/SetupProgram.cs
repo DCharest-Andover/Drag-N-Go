@@ -11,15 +11,15 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("Installer for Drag-N-Go Classic Outlook Add-in")]
 [assembly: AssemblyCompany("Dave Charest")]
 [assembly: AssemblyProduct("Drag-N-Go")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]
 
 namespace DragNGoSetup
 {
     internal static class InstallerCore
     {
         public const string AppName = "Drag-N-Go";
-        public const string Version = "1.0";
+        public const string Version = "1.1";
         public const string ProgId = "OutlookBrowserDrag.Connect";
         public const string Clsid = "{7C5A8E41-3B19-4F2C-9E6D-2A8D1C4B7F10}";
         public const string DllName = "OutlookBrowserDrag.dll";
@@ -108,7 +108,9 @@ namespace DragNGoSetup
                 // Non-fatal if already running from install dir
             }
 
-            string assemblyFullName = AssemblyName.GetAssemblyName(dllPath).FullName;
+            AssemblyName asmName = AssemblyName.GetAssemblyName(dllPath);
+            string assemblyFullName = asmName.FullName;
+            string assemblyVersion = asmName.Version.ToString();
             string codeBase = new Uri(dllPath).AbsoluteUri;
             RegistryHive hive = allUsers ? RegistryHive.LocalMachine : RegistryHive.CurrentUser;
 
@@ -153,7 +155,7 @@ namespace DragNGoSetup
                         inprocKey.SetValue("RuntimeVersion", RuntimeVersion);
                         inprocKey.SetValue("CodeBase", codeBase);
                     }
-                    using (RegistryKey verKey = root.CreateSubKey(clsidBase + @"\InprocServer32\1.0.0.0"))
+                    using (RegistryKey verKey = root.CreateSubKey(clsidBase + @"\InprocServer32\" + assemblyVersion))
                     {
                         verKey.SetValue("Class", ProgId);
                         verKey.SetValue("Assembly", assemblyFullName);

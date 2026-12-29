@@ -89,7 +89,9 @@ if (-not [string]::Equals($SourceDllPath, $installedDllPath, [StringComparison]:
 }
 
 $codeBase = ([System.Uri]$installedDllPath).AbsoluteUri
-$assemblyFullName = [System.Reflection.AssemblyName]::GetAssemblyName($installedDllPath).FullName
+$asmNameObj = [System.Reflection.AssemblyName]::GetAssemblyName($installedDllPath)
+$assemblyFullName = $asmNameObj.FullName
+$assemblyVersion = $asmNameObj.Version.ToString()
 
 Write-Host "Installing Drag-N-Go ($Scope)..." -ForegroundColor Cyan
 Write-Host "  Install Dir: $installDir"
@@ -126,7 +128,7 @@ foreach ($clsidPath in $clsidRoots) {
     Set-ItemProperty -Path $inprocPath -Name "RuntimeVersion" -Value $runtimeVersion
     Set-ItemProperty -Path $inprocPath -Name "CodeBase" -Value $codeBase
 
-    $verPath = "$inprocPath\1.0.0.0"
+    $verPath = "$inprocPath\$assemblyVersion"
     New-Item -Path $verPath -Force | Out-Null
     Set-ItemProperty -Path $verPath -Name "Class" -Value $progId
     Set-ItemProperty -Path $verPath -Name "Assembly" -Value $assemblyFullName
