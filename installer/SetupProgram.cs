@@ -13,15 +13,15 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("Installer for Drag-N-Go Classic Outlook Add-in")]
 [assembly: AssemblyCompany("Dave Charest")]
 [assembly: AssemblyProduct("Drag-N-Go")]
-[assembly: AssemblyVersion("1.2.0.0")]
-[assembly: AssemblyFileVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyFileVersion("1.3.0.0")]
 
 namespace DragNGoSetup
 {
     internal static class InstallerCore
     {
         public const string AppName = "Drag-N-Go";
-        public const string Version = "1.2";
+        public const string Version = "1.3";
         public const string ProgId = "OutlookBrowserDrag.Connect";
         public const string Clsid = "{7C5A8E41-3B19-4F2C-9E6D-2A8D1C4B7F10}";
         public const string DllName = "OutlookBrowserDrag.dll";
@@ -269,6 +269,18 @@ namespace DragNGoSetup
                     if (cfgKey.GetValue("ConvertAttachedMsgToPdf") == null)
                     {
                         cfgKey.SetValue("ConvertAttachedMsgToPdf", 1, RegistryValueKind.DWord);
+                    }
+                    if (cfgKey.GetValue("ConvertAttachedWordToPdf") == null)
+                    {
+                        cfgKey.SetValue("ConvertAttachedWordToPdf", 0, RegistryValueKind.DWord);
+                    }
+                    if (cfgKey.GetValue("ConvertAttachedExcelToPdf") == null)
+                    {
+                        cfgKey.SetValue("ConvertAttachedExcelToPdf", 0, RegistryValueKind.DWord);
+                    }
+                    if (cfgKey.GetValue("ConvertAttachedImagesToPdf") == null)
+                    {
+                        cfgKey.SetValue("ConvertAttachedImagesToPdf", 0, RegistryValueKind.DWord);
                     }
                 }
 

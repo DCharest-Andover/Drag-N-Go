@@ -23,6 +23,7 @@ namespace OutlookBrowserDrag
 
         private const int WdExportFormatPDF = 17;
         private const int WdAlertsNone = 0;
+        private const int XlTypePDF = 0;
         private const int MsoAutomationSecurityForceDisable = 3;
 
         private const string PR_ATTACHMENT_HIDDEN = "http://schemas.microsoft.com/mapi/proptag/0x7FFE000B";
@@ -36,6 +37,7 @@ namespace OutlookBrowserDrag
         private readonly AddinConfig _config;
         private readonly TempFileManager _tempManager;
         private object _wordApp;
+        private object _excelApp;
         private bool _disposed;
 
         public OutlookItemExporter(object outlookApp, AddinConfig config, TempFileManager tempManager)
@@ -352,6 +354,154 @@ namespace OutlookBrowserDrag
             }
         }
 
+        private object GetOrCreateExcelApplication()
+        {
+            if (_excelApp != null)
+            {
+                try
+                {
+                    dynamic existing = _excelApp;
+                    string ver = existing.Version;
+                    if (!string.IsNullOrEmpty(ver))
+                    {
+                        return _excelApp;
+                    }
+                }
+                catch
+                {
+                    ResetExcelApplication();
+                }
+            }
+
+            try
+            {
+                Type excelType = Type.GetTypeFromProgID("Excel.Application");
+                if (excelType == null) return null;
+
+                dynamic excel = Activator.CreateInstance(excelType);
+                excel.Visible = false;
+                excel.DisplayAlerts = false;
+                try { excel.ScreenUpdating = false; } catch { }
+                try { excel.AskToUpdateLinks = false; } catch { }
+                try { excel.AutomationSecurity = MsoAutomationSecurityForceDisable; } catch { }
+                _excelApp = excel;
+                return _excelApp;
+            }
+            catch (Exception ex)
+            {
+                _tempManager.Log("Unable to start Excel COM for PDF export: " + ex.Message);
+                return null;
+            }
+        }
+
+        private void ResetExcelApplication()
+        {
+            if (_excelApp != null)
+            {
+                try
+                {
+                    dynamic excel = _excelApp;
+                    bool isVisible = false;
+                    int wbCount = 0;
+                    try { isVisible = (bool)excel.Visible; } catch { }
+                    try { wbCount = (int)excel.Workbooks.Count; } catch { }
+
+                    // Only quit Excel if it is still our hidden background instance with no user workbooks open
+                    if (!isVisible && wbCount == 0)
+                    {
+                        excel.Quit();
+                    }
+                }
+                catch { }
+                try { Marshal.FinalReleaseComObject(_excelApp); } catch { }
+                _excelApp = null;
+            }
+        }
+
+        private bool TryConvertWordFileToPdf(string wordFilePath, string pdfPath)
+        {
+            dynamic doc = null;
+            try
+            {
+                dynamic word = GetOrCreateWordApplication();
+                if (word == null) return false;
+
+                doc = word.Documents.Open(
+                    wordFilePath,
+                    false, // ConfirmConversions
+                    true,  // ReadOnly
+                    false, // AddToRecentFiles
+                    Type.Missing,
+                    Type.Missing,
+                    false,
+                    Type.Missing,
+                    Type.Missing,
+                    Type.Missing,
+                    Type.Missing,
+                    false  // Visible
+                );
+
+                doc.ExportAsFixedFormat(pdfPath, WdExportFormatPDF);
+                return File.Exists(pdfPath) && new FileInfo(pdfPath).Length > 0;
+            }
+            catch (Exception ex)
+            {
+                _tempManager.Log("Word attachment PDF conversion failed (keeping original file): " + ex.Message);
+                ResetWordApplication();
+                return false;
+            }
+            finally
+            {
+                if (doc != null)
+                {
+                    try { doc.Close(false); } catch { }
+                    try { Marshal.FinalReleaseComObject(doc); } catch { }
+                }
+            }
+        }
+
+        private bool TryConvertExcelFileToPdf(string excelFilePath, string pdfPath)
+        {
+            dynamic wb = null;
+            try
+            {
+                dynamic excel = GetOrCreateExcelApplication();
+                if (excel == null) return false;
+
+                // Workbooks.Open(Filename, UpdateLinks=0, ReadOnly=true, ..., IgnoreReadOnlyRecommended=true, ..., Notify=false)
+                wb = excel.Workbooks.Open(
+                    excelFilePath,
+                    0,     // UpdateLinks: do not update external links
+                    true,  // ReadOnly
+                    Type.Missing,
+                    Type.Missing,
+                    Type.Missing,
+                    true,  // IgnoreReadOnlyRecommended
+                    Type.Missing,
+                    Type.Missing,
+                    false, // Editable
+                    false  // Notify
+                );
+
+                wb.ExportAsFixedFormat(XlTypePDF, pdfPath);
+                return File.Exists(pdfPath) && new FileInfo(pdfPath).Length > 0;
+            }
+            catch (Exception ex)
+            {
+                _tempManager.Log("Excel attachment PDF conversion failed (keeping original file): " + ex.Message);
+                ResetExcelApplication();
+                return false;
+            }
+            finally
+            {
+                if (wb != null)
+                {
+                    try { wb.Close(false); } catch { }
+                    try { Marshal.FinalReleaseComObject(wb); } catch { }
+                }
+            }
+        }
+
         private void ExtractMailAttachments(
             dynamic mailItem,
             string sessionDir,
@@ -450,6 +600,69 @@ namespace OutlookBrowserDrag
                 if (attType == OlEmbeddeditem && !safeName.EndsWith(".msg", StringComparison.OrdinalIgnoreCase))
                 {
                     safeName = safeName + ".msg";
+                }
+
+                // Optional PDF conversion for attached Word docs, Excel docs (incl. CSV), and Images (incl. iPhone HEIC/HEIF, WebP, multi-page TIF)
+                bool wantWordPdf = _config.ConvertAttachedWordToPdf && IsWordExtension(safeName);
+                bool wantExcelPdf = _config.ConvertAttachedExcelToPdf && IsExcelExtension(safeName);
+                bool wantImagePdf = _config.ConvertAttachedImagesToPdf && ImageToPdfConverter.IsConvertibleImageExtension(safeName);
+
+                if (wantWordPdf || wantExcelPdf || wantImagePdf)
+                {
+                    string stem = Path.GetFileNameWithoutExtension(safeName);
+                    if (string.IsNullOrEmpty(stem)) stem = "Attachment";
+                    string pdfFileName = DeduplicateFileName(stem + ".pdf", usedNames);
+                    string pdfPath = Path.Combine(sessionDir, pdfFileName);
+                    string tempExt = Path.GetExtension(safeName);
+                    string tempSrcPath = Path.Combine(
+                        sessionDir,
+                        string.Format("_conv_{0}{1}", Guid.NewGuid().ToString("N").Substring(0, 8), tempExt));
+
+                    bool converted = false;
+                    try
+                    {
+                        att.SaveAsFile(tempSrcPath);
+                        if (File.Exists(tempSrcPath) && new FileInfo(tempSrcPath).Length > 0)
+                        {
+                            if (wantWordPdf)
+                            {
+                                converted = TryConvertWordFileToPdf(tempSrcPath, pdfPath);
+                            }
+                            else if (wantExcelPdf)
+                            {
+                                converted = TryConvertExcelFileToPdf(tempSrcPath, pdfPath);
+                            }
+                            else if (wantImagePdf)
+                            {
+                                converted = ImageToPdfConverter.TryConvertImageToPdf(tempSrcPath, pdfPath);
+                            }
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        _tempManager.Log("Attachment PDF conversion error (falling back to original file): " + ex.Message);
+                        converted = false;
+                    }
+                    finally
+                    {
+                        try
+                        {
+                            if (File.Exists(tempSrcPath))
+                            {
+                                File.Delete(tempSrcPath);
+                            }
+                        }
+                        catch { }
+                    }
+
+                    if (converted && File.Exists(pdfPath))
+                    {
+                        exportedFiles.Add(pdfPath);
+                        return;
+                    }
+
+                    // Release reserved PDF name and fall back to saving the original attachment cleanly
+                    usedNames.Remove(pdfFileName);
                 }
 
                 safeName = DeduplicateFileName(safeName, usedNames);
@@ -637,14 +850,23 @@ namespace OutlookBrowserDrag
                    cls.Contains("chrome_renderwidgethosthwnd");
         }
 
+        private static bool IsWordExtension(string fileName)
+        {
+            if (string.IsNullOrEmpty(fileName)) return false;
+            string ext = Path.GetExtension(fileName).ToLowerInvariant();
+            return ext == ".doc" || ext == ".docx" || ext == ".rtf";
+        }
+
+        private static bool IsExcelExtension(string fileName)
+        {
+            if (string.IsNullOrEmpty(fileName)) return false;
+            string ext = Path.GetExtension(fileName).ToLowerInvariant();
+            return ext == ".xls" || ext == ".xlsx" || ext == ".xlsm" || ext == ".xlsb" || ext == ".csv";
+        }
+
         private static bool IsImageExtension(string fileName)
         {
-            return fileName.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ||
-                   fileName.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) ||
-                   fileName.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase) ||
-                   fileName.EndsWith(".gif", StringComparison.OrdinalIgnoreCase) ||
-                   fileName.EndsWith(".bmp", StringComparison.OrdinalIgnoreCase) ||
-                   fileName.EndsWith(".webp", StringComparison.OrdinalIgnoreCase);
+            return ImageToPdfConverter.IsConvertibleImageExtension(fileName);
         }
 
         private static string SanitizePathSegment(string raw, string fallback, int maxLen)
@@ -717,6 +939,7 @@ namespace OutlookBrowserDrag
             if (_disposed) return;
             _disposed = true;
             ResetWordApplication();
+            ResetExcelApplication();
         }
     }
 }

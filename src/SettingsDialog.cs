@@ -27,6 +27,9 @@ namespace OutlookBrowserDrag
         private readonly float _dpiScale;
 
         private CheckBox _chkConvertMsg;
+        private CheckBox _chkConvertWord;
+        private CheckBox _chkConvertExcel;
+        private CheckBox _chkConvertImages;
         private Button _btnCheckUpdates;
         private Button _btnInstallUpdate;
         private Label _lblUpdateStatus;
@@ -52,8 +55,8 @@ namespace OutlookBrowserDrag
             StartPosition = FormStartPosition.CenterScreen;
             Font = new Font("Segoe UI", 9.5f, FontStyle.Regular);
             BackColor = Color.FromArgb(245, 246, 248);
-            ClientSize = new Size(S(600), S(510));
-            MinimumSize = new Size(S(540), S(450));
+            ClientSize = new Size(S(620), S(565));
+            MinimumSize = new Size(S(560), S(480));
 
             _logoBitmap = RibbonIconRenderer.RenderMailOutTopLeftBitmap(S(64), _isActive);
 
@@ -162,7 +165,7 @@ namespace OutlookBrowserDrag
             layout.AutoSize = true;
             layout.AutoSizeMode = AutoSizeMode.GrowAndShrink;
             layout.ColumnCount = 1;
-            layout.RowCount = 6;
+            layout.RowCount = 9;
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
 
             Label lblExportHeading = new Label();
@@ -173,14 +176,10 @@ namespace OutlookBrowserDrag
             lblExportHeading.Margin = new Padding(0, 0, 0, S(10));
             layout.Controls.Add(lblExportHeading, 0, 0);
 
-            _chkConvertMsg = new CheckBox();
-            _chkConvertMsg.Text = "Convert attached .msg files to PDF";
-            _chkConvertMsg.Font = new Font("Segoe UI", 9.5f, FontStyle.Regular);
-            _chkConvertMsg.ForeColor = Color.FromArgb(27, 31, 35);
-            _chkConvertMsg.AutoSize = true;
-            _chkConvertMsg.Checked = _config.ConvertAttachedMsgToPdf;
-            _chkConvertMsg.Enabled = !_config.IsConvertAttachedMsgPolicyLocked;
-            _chkConvertMsg.Margin = new Padding(S(2), 0, 0, S(6));
+            _chkConvertMsg = CreateExportOptionCheckBox(
+                "Convert attached .msg emails to PDF (and extract inner attachments)",
+                _config.ConvertAttachedMsgToPdf,
+                !_config.IsConvertAttachedMsgPolicyLocked);
             _chkConvertMsg.CheckedChanged += delegate
             {
                 _config.SaveConvertAttachedMsgPreference(_chkConvertMsg.Checked);
@@ -191,18 +190,65 @@ namespace OutlookBrowserDrag
             };
             layout.Controls.Add(_chkConvertMsg, 0, 1);
 
-            Label lblMsgHelp = new Label();
-            lblMsgHelp.AutoSize = true;
-            lblMsgHelp.MaximumSize = new Size(S(465), 0);
-            lblMsgHelp.Font = new Font("Segoe UI", 8.8f, FontStyle.Regular);
-            lblMsgHelp.ForeColor = Color.FromArgb(95, 105, 118);
-            lblMsgHelp.Margin = new Padding(S(22), 0, 0, S(4));
-            lblMsgHelp.Text = _config.IsConvertAttachedMsgPolicyLocked
-                ? "This option is managed by your administrator via Group Policy."
-                : "When checked, any Outlook email (.msg) attached to a dragged message is also converted to PDF and its inner attachments are extracted automatically.";
-            layout.Controls.Add(lblMsgHelp, 0, 2);
+            _chkConvertWord = CreateExportOptionCheckBox(
+                "Convert attached Word docs (.doc, .docx, .rtf) to PDF",
+                _config.ConvertAttachedWordToPdf,
+                !_config.IsConvertAttachedWordPolicyLocked);
+            _chkConvertWord.CheckedChanged += delegate
+            {
+                _config.SaveConvertAttachedWordPreference(_chkConvertWord.Checked);
+                if (_tempManager != null)
+                {
+                    _tempManager.Log("ConvertAttachedWordToPdf set via Settings to: " + _chkConvertWord.Checked);
+                }
+            };
+            layout.Controls.Add(_chkConvertWord, 0, 2);
 
-            layout.Controls.Add(CreateHorizontalDivider(), 0, 3);
+            _chkConvertExcel = CreateExportOptionCheckBox(
+                "Convert attached Excel docs (.xls, .xlsx, .xlsm, .xlsb, .csv) to PDF",
+                _config.ConvertAttachedExcelToPdf,
+                !_config.IsConvertAttachedExcelPolicyLocked);
+            _chkConvertExcel.CheckedChanged += delegate
+            {
+                _config.SaveConvertAttachedExcelPreference(_chkConvertExcel.Checked);
+                if (_tempManager != null)
+                {
+                    _tempManager.Log("ConvertAttachedExcelToPdf set via Settings to: " + _chkConvertExcel.Checked);
+                }
+            };
+            layout.Controls.Add(_chkConvertExcel, 0, 3);
+
+            _chkConvertImages = CreateExportOptionCheckBox(
+                "Convert attached images (HEIC, JPG, PNG, GIF, TIF, WebP, BMP) to PDF",
+                _config.ConvertAttachedImagesToPdf,
+                !_config.IsConvertAttachedImagesPolicyLocked);
+            _chkConvertImages.CheckedChanged += delegate
+            {
+                _config.SaveConvertAttachedImagesPreference(_chkConvertImages.Checked);
+                if (_tempManager != null)
+                {
+                    _tempManager.Log("ConvertAttachedImagesToPdf set via Settings to: " + _chkConvertImages.Checked);
+                }
+            };
+            layout.Controls.Add(_chkConvertImages, 0, 4);
+
+            bool anyPolicyLocked = _config.IsConvertAttachedMsgPolicyLocked
+                || _config.IsConvertAttachedWordPolicyLocked
+                || _config.IsConvertAttachedExcelPolicyLocked
+                || _config.IsConvertAttachedImagesPolicyLocked;
+
+            Label lblExportHelp = new Label();
+            lblExportHelp.AutoSize = true;
+            lblExportHelp.MaximumSize = new Size(S(500), 0);
+            lblExportHelp.Font = new Font("Segoe UI", 8.8f, FontStyle.Regular);
+            lblExportHelp.ForeColor = Color.FromArgb(95, 105, 118);
+            lblExportHelp.Margin = new Padding(S(2), S(6), 0, S(4));
+            lblExportHelp.Text = anyPolicyLocked
+                ? "Unchecked types keep their original format. If a file cannot be converted, the original attachment is safely included instead. Disabled options are managed by your administrator via Group Policy."
+                : "Unchecked types keep their original format. Multi-page TIFFs and iPhone HEIC photos (auto-rotated upright) are supported. If a file is password-protected or cannot be converted, the original attachment is safely included instead.";
+            layout.Controls.Add(lblExportHelp, 0, 5);
+
+            layout.Controls.Add(CreateHorizontalDivider(), 0, 6);
 
             Label lblStorageHeading = new Label();
             lblStorageHeading.Text = "Local Storage & Cleanup";
@@ -210,7 +256,7 @@ namespace OutlookBrowserDrag
             lblStorageHeading.ForeColor = Color.FromArgb(27, 31, 35);
             lblStorageHeading.AutoSize = true;
             lblStorageHeading.Margin = new Padding(0, S(4), 0, S(10));
-            layout.Controls.Add(lblStorageHeading, 0, 4);
+            layout.Controls.Add(lblStorageHeading, 0, 7);
 
             // AutoSize column 0 ensures labels never wrap or get clipped at any DPI
             TableLayoutPanel infoGrid = new TableLayoutPanel();
@@ -228,9 +274,22 @@ namespace OutlookBrowserDrag
             AddKeyValueRow(infoGrid, 2, "Auto-cleanup:", string.Format("Every {0} minutes, plus on Outlook start & close", _config.CleanupIntervalMinutes));
             AddKeyValueRow(infoGrid, 3, "Privacy:", "100% local — no email data ever leaves your computer");
 
-            layout.Controls.Add(infoGrid, 0, 5);
+            layout.Controls.Add(infoGrid, 0, 8);
             page.Controls.Add(layout);
             return page;
+        }
+
+        private CheckBox CreateExportOptionCheckBox(string text, bool isChecked, bool isEnabled)
+        {
+            CheckBox chk = new CheckBox();
+            chk.Text = text;
+            chk.Font = new Font("Segoe UI", 9.4f, FontStyle.Regular);
+            chk.ForeColor = Color.FromArgb(27, 31, 35);
+            chk.AutoSize = true;
+            chk.Checked = isChecked;
+            chk.Enabled = isEnabled;
+            chk.Margin = new Padding(S(2), 0, 0, S(8));
+            return chk;
         }
 
         private TabPage BuildAboutTab()

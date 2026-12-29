@@ -174,7 +174,18 @@ Set-ItemProperty -Path $configRoot -Name "MaxFileAgeMinutes" -Type DWord -Value 
 Set-ItemProperty -Path $configRoot -Name "ExportEmailAsPdf" -Type DWord -Value 1
 Set-ItemProperty -Path $configRoot -Name "IncludeAttachments" -Type DWord -Value 1
 Set-ItemProperty -Path $configRoot -Name "ExportEmailAsMsg" -Type DWord -Value 0
-Set-ItemProperty -Path $configRoot -Name "ConvertAttachedMsgToPdf" -Type DWord -Value 1
+if ($null -eq (Get-ItemProperty -Path $configRoot -Name "ConvertAttachedMsgToPdf" -ErrorAction SilentlyContinue)) {
+    Set-ItemProperty -Path $configRoot -Name "ConvertAttachedMsgToPdf" -Type DWord -Value 1
+}
+if ($null -eq (Get-ItemProperty -Path $configRoot -Name "ConvertAttachedWordToPdf" -ErrorAction SilentlyContinue)) {
+    Set-ItemProperty -Path $configRoot -Name "ConvertAttachedWordToPdf" -Type DWord -Value 0
+}
+if ($null -eq (Get-ItemProperty -Path $configRoot -Name "ConvertAttachedExcelToPdf" -ErrorAction SilentlyContinue)) {
+    Set-ItemProperty -Path $configRoot -Name "ConvertAttachedExcelToPdf" -Type DWord -Value 0
+}
+if ($null -eq (Get-ItemProperty -Path $configRoot -Name "ConvertAttachedImagesToPdf" -ErrorAction SilentlyContinue)) {
+    Set-ItemProperty -Path $configRoot -Name "ConvertAttachedImagesToPdf" -Type DWord -Value 0
+}
 Set-ItemProperty -Path $configRoot -Name "EnableDiagnosticLog" -Type DWord -Value ([int][bool]$EnableDiagnosticLog)
 
 Write-Host ""

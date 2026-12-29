@@ -27,8 +27,19 @@ namespace OutlookBrowserDrag
         public bool ExportEmailAsPdf { get; private set; }
         public bool IncludeAttachments { get; private set; }
         public bool ExportEmailAsMsg { get; private set; }
+
         public bool ConvertAttachedMsgToPdf { get; set; }
         public bool IsConvertAttachedMsgPolicyLocked { get; private set; }
+
+        public bool ConvertAttachedWordToPdf { get; set; }
+        public bool IsConvertAttachedWordPolicyLocked { get; private set; }
+
+        public bool ConvertAttachedExcelToPdf { get; set; }
+        public bool IsConvertAttachedExcelPolicyLocked { get; private set; }
+
+        public bool ConvertAttachedImagesToPdf { get; set; }
+        public bool IsConvertAttachedImagesPolicyLocked { get; private set; }
+
         public int MaxAttachedMsgDepth { get; private set; }
         public bool DisableUpdateCheck { get; private set; }
         public bool EnableDiagnosticLog { get; private set; }
@@ -43,8 +54,19 @@ namespace OutlookBrowserDrag
             ExportEmailAsPdf = true;
             IncludeAttachments = true;
             ExportEmailAsMsg = false;
+
             ConvertAttachedMsgToPdf = true;
             IsConvertAttachedMsgPolicyLocked = false;
+
+            ConvertAttachedWordToPdf = false;
+            IsConvertAttachedWordPolicyLocked = false;
+
+            ConvertAttachedExcelToPdf = false;
+            IsConvertAttachedExcelPolicyLocked = false;
+
+            ConvertAttachedImagesToPdf = false;
+            IsConvertAttachedImagesPolicyLocked = false;
+
             MaxAttachedMsgDepth = 4;
             DisableUpdateCheck = false;
             EnableDiagnosticLog = false;
@@ -75,17 +97,18 @@ namespace OutlookBrowserDrag
             cfg.IncludeAttachments = ReadDword("IncludeAttachments", 1) != 0;
             cfg.ExportEmailAsMsg = ReadDword("ExportEmailAsMsg", 0) != 0;
 
-            int? policyConvertMsg = ReadPolicyDword("ConvertAttachedMsgToPdf");
-            if (policyConvertMsg.HasValue)
-            {
-                cfg.ConvertAttachedMsgToPdf = policyConvertMsg.Value != 0;
-                cfg.IsConvertAttachedMsgPolicyLocked = true;
-            }
-            else
-            {
-                cfg.ConvertAttachedMsgToPdf = ReadDword("ConvertAttachedMsgToPdf", 1) != 0;
-                cfg.IsConvertAttachedMsgPolicyLocked = false;
-            }
+            bool locked;
+            cfg.ConvertAttachedMsgToPdf = ReadPolicyAwareBool("ConvertAttachedMsgToPdf", true, out locked);
+            cfg.IsConvertAttachedMsgPolicyLocked = locked;
+
+            cfg.ConvertAttachedWordToPdf = ReadPolicyAwareBool("ConvertAttachedWordToPdf", false, out locked);
+            cfg.IsConvertAttachedWordPolicyLocked = locked;
+
+            cfg.ConvertAttachedExcelToPdf = ReadPolicyAwareBool("ConvertAttachedExcelToPdf", false, out locked);
+            cfg.IsConvertAttachedExcelPolicyLocked = locked;
+
+            cfg.ConvertAttachedImagesToPdf = ReadPolicyAwareBool("ConvertAttachedImagesToPdf", false, out locked);
+            cfg.IsConvertAttachedImagesPolicyLocked = locked;
 
             int depth = ReadDword("MaxAttachedMsgDepth", 4);
             if (depth < 1) depth = 1;
@@ -95,7 +118,6 @@ namespace OutlookBrowserDrag
             cfg.DisableUpdateCheck = ReadDword("DisableUpdateCheck", 0) != 0;
             cfg.EnableDiagnosticLog = ReadDword("EnableDiagnosticLog", 0) != 0;
 
-            // Guarantee at least one email export format is enabled
             if (!cfg.ExportEmailAsPdf && !cfg.ExportEmailAsMsg)
             {
                 cfg.ExportEmailAsPdf = true;
@@ -104,21 +126,55 @@ namespace OutlookBrowserDrag
             return cfg;
         }
 
-        /// <summary>
-        /// Persists the user's ConvertAttachedMsgToPdf toggle to HKCU (when not locked by GPO policy).
-        /// </summary>
         public void SaveConvertAttachedMsgPreference(bool enabled)
         {
             if (IsConvertAttachedMsgPolicyLocked) return;
             ConvertAttachedMsgToPdf = enabled;
+            WriteUserDword("ConvertAttachedMsgToPdf", enabled ? 1 : 0);
+        }
 
+        public void SaveConvertAttachedWordPreference(bool enabled)
+        {
+            if (IsConvertAttachedWordPolicyLocked) return;
+            ConvertAttachedWordToPdf = enabled;
+            WriteUserDword("ConvertAttachedWordToPdf", enabled ? 1 : 0);
+        }
+
+        public void SaveConvertAttachedExcelPreference(bool enabled)
+        {
+            if (IsConvertAttachedExcelPolicyLocked) return;
+            ConvertAttachedExcelToPdf = enabled;
+            WriteUserDword("ConvertAttachedExcelToPdf", enabled ? 1 : 0);
+        }
+
+        public void SaveConvertAttachedImagesPreference(bool enabled)
+        {
+            if (IsConvertAttachedImagesPolicyLocked) return;
+            ConvertAttachedImagesToPdf = enabled;
+            WriteUserDword("ConvertAttachedImagesToPdf", enabled ? 1 : 0);
+        }
+
+        private static bool ReadPolicyAwareBool(string valueName, bool defaultValue, out bool isPolicyLocked)
+        {
+            int? policyVal = ReadPolicyDword(valueName);
+            if (policyVal.HasValue)
+            {
+                isPolicyLocked = true;
+                return policyVal.Value != 0;
+            }
+            isPolicyLocked = false;
+            return ReadDword(valueName, defaultValue ? 1 : 0) != 0;
+        }
+
+        private static void WriteUserDword(string valueName, int value)
+        {
             try
             {
                 using (RegistryKey key = Registry.CurrentUser.CreateSubKey(AppSubKey))
                 {
                     if (key != null)
                     {
-                        key.SetValue("ConvertAttachedMsgToPdf", enabled ? 1 : 0, RegistryValueKind.DWord);
+                        key.SetValue(valueName, value, RegistryValueKind.DWord);
                     }
                 }
             }

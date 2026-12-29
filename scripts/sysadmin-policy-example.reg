@@ -32,8 +32,17 @@ Windows Registry Editor Version 5.00
 "ExportEmailAsMsg"=dword:00000000
 
 ; Convert attached .msg emails into PDF and extract their inner attachments (1 = yes, 0 = no)
-; Setting this under Policies also locks the "Convert .msg" ribbon checkbox for end users.
+; Setting this under Policies also locks the option in Settings for end users.
 "ConvertAttachedMsgToPdf"=dword:00000001
+
+; Convert attached Word documents (.doc, .docx, .rtf) to PDF (default: 0 = off)
+"ConvertAttachedWordToPdf"=dword:00000000
+
+; Convert attached Excel workbooks & CSVs (.xls, .xlsx, .xlsm, .xlsb, .csv) to PDF (default: 0 = off)
+"ConvertAttachedExcelToPdf"=dword:00000000
+
+; Convert attached images (.heic, .heif, .jpg, .png, .gif, .tif, .tiff, .webp, .bmp) to PDF (default: 0 = off)
+"ConvertAttachedImagesToPdf"=dword:00000000
 
 ; Maximum recursion depth for nested attached .msg files (default: 4, range: 1..8)
 "MaxAttachedMsgDepth"=dword:00000004

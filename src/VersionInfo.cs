@@ -3,8 +3,8 @@ namespace OutlookBrowserDrag
     internal static class VersionInfo
     {
         public const string ProductName = "Drag-N-Go";
-        public const string DisplayVersion = "1.2";
-        public const string AssemblyVersionString = "1.2.0.0";
+        public const string DisplayVersion = "1.3";
+        public const string AssemblyVersionString = "1.3.0.0";
         public const string Developer = "Dave Charest";
 
         public const string GitHubOwner = "DCharest-Andover";
@@ -30,7 +30,14 @@ namespace OutlookBrowserDrag
             return new ReleaseEntry[]
             {
                 new ReleaseEntry(
-                    "Version 1.2  (Current Release)",
+                    "Version 1.3  (Current Release)",
+                    "Added three new optional PDF conversion checkboxes under Settings -> Export Options (all unchecked by default): Word docs (.doc, .docx, .rtf), Excel docs & CSVs (.xls, .xlsx, .xlsm, .xlsb, .csv), and attached images.",
+                    "Attached image conversion supports iPhone HEIC/HEIF photos (with automatic EXIF upright rotation), WebP, multi-page TIFFs (every frame becomes a PDF page), GIF, PNG, JPG, and BMP — 100% locally via Windows Imaging Component.",
+                    "Safe fallback: password-protected or unreadable attachments automatically keep their original file format instead of failing the drag.",
+                    "Added GPO policy support for ConvertAttachedWordToPdf, ConvertAttachedExcelToPdf, and ConvertAttachedImagesToPdf."
+                ),
+                new ReleaseEntry(
+                    "Version 1.2",
                     "Streamlined one-click updater: clicking Install warns that Outlook must close briefly, then automatically closes Settings and Classic Outlook, installs the update, and reopens Outlook.",
                     "Running Drag-N-Go-Setup.exe directly while Outlook is open now also offers to close and reopen Classic Outlook automatically.",
                     "Added Per-Monitor HiDPI scaling to the Setup and Update progress windows."
