@@ -1,0 +1,16 @@
+# Build outputs
+bin/
+obj/
+dist-installer/
+installer/DragNGo.ico
+
+# Built installers (attach these to GitHub Releases instead of committing binaries)
+*.exe
+*.zip
+
+# IDE / OS artifacts
+.vs/
+*.user
+*.suo
+Thumbs.db
+.DS_Store

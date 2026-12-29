@@ -1,0 +1,53 @@
+Windows Registry Editor Version 5.00
+
+; ============================================================================
+; Drag-N-Go — Sysadmin Policy Configuration Example (GPO / Intune)
+; Values under HKLM\SOFTWARE\Policies\Drag-N-Go override user settings.
+; All operations are 100% local — NO data ever leaves the user's computer.
+; ============================================================================
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Drag-N-Go]
+; Periodic temp cleanup interval in minutes (default: 30, range: 1..1440)
+"CleanupIntervalMinutes"=dword:0000001e
+
+; Max age in minutes before a temp drag folder is deleted (default: matches CleanupIntervalMinutes)
+"MaxFileAgeMinutes"=dword:0000001e
+
+; Run cleanup when Outlook starts (1 = enabled, 0 = disabled)
+"CleanupOnStartup"=dword:00000001
+
+; Run cleanup when Outlook closes (1 = enabled, 0 = disabled)
+"CleanupOnShutdown"=dword:00000001
+
+; Minimum age (minutes) for shutdown cleanup (0 = delete all unlocked temp files on close)
+"ShutdownMinAgeMinutes"=dword:00000000
+
+; Export dragged email as native Outlook/Word PDF (1 = yes, 0 = no)
+"ExportEmailAsPdf"=dword:00000001
+
+; Also extract non-inline file attachments alongside dragged email (1 = yes, 0 = no)
+"IncludeAttachments"=dword:00000001
+
+; Also/instead export raw .msg file (1 = yes, 0 = no; automatically used as fallback if PDF fails)
+"ExportEmailAsMsg"=dword:00000000
+
+; Convert attached .msg emails into PDF and extract their inner attachments (1 = yes, 0 = no)
+; Setting this under Policies also locks the "Convert .msg" ribbon checkbox for end users.
+"ConvertAttachedMsgToPdf"=dword:00000001
+
+; Maximum recursion depth for nested attached .msg files (default: 4, range: 1..8)
+"MaxAttachedMsgDepth"=dword:00000004
+
+; Disable the "Check for Updates" button in Settings -> About (0 = allowed, 1 = disabled)
+"DisableUpdateCheck"=dword:00000000
+
+; Optional local-only diagnostic log at %TEMP%\Drag-N-Go\addin.log (0 = off, 1 = on)
+"EnableDiagnosticLog"=dword:00000000
+
+; ============================================================================
+; Outlook Resiliency Policy — Force Classic Outlook to ALWAYS enable Drag-N-Go
+; ("1" = Always enabled, never auto-disabled by Outlook slow add-in monitor)
+; ============================================================================
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Office\16.0\Outlook\Resiliency\AddinList]
+"OutlookBrowserDrag.Connect"="1"
