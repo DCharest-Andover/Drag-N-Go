@@ -3,6 +3,10 @@ bin/
 obj/
 dist-installer/
 installer/DragNGo.ico
+web-addin/node_modules/
+web-addin/dist/
+web-addin/lib/
+windows-helper/bin/
 
 # Built installers (attach these to GitHub Releases instead of committing binaries)
 *.exe
